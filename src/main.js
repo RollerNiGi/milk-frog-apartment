@@ -396,14 +396,10 @@ function renderRewardCheerCount() {
 }
 
 async function loadRewardCheersFromContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.getStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
   try {
-    const res = await miniTool.getStorage({ key: 'milkfrog_reward_cheers' });
-    if (res && res.data !== null && res.data !== undefined) {
-      const parsed = Number(JSON.parse(res.data));
+    const raw = webStorageRead('milkfrog_reward_cheers');
+    if (raw !== null && raw !== undefined) {
+      const parsed = Number(JSON.parse(raw));
       if (Number.isFinite(parsed) && parsed >= 0) {
         rewardCheerCount = Math.floor(parsed);
         renderRewardCheerCount();
@@ -415,31 +411,22 @@ async function loadRewardCheersFromContainer() {
 }
 
 async function saveRewardCheersToContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.setStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
-  try {
-    await miniTool.setStorage({
-      key: 'milkfrog_reward_cheers',
-      data: JSON.stringify(rewardCheerCount),
-    });
-  } catch (e) {
-    // 忽略低版本或配额异常
-  }
+  webStorageWrite('milkfrog_reward_cheers', JSON.stringify(rewardCheerCount));
 }
 
 async function syncAuthorRewardEntry() {
-  rewardAvailability = await checkAuthorRewardAvailability();
+  rewardAvailability = {
+    isInXhsContainer: false,
+    clientVersion: 0,
+    supported: false,
+    shouldShowEntry: true,
+  };
   if (btnRewardJar) {
-    btnRewardJar.classList.toggle('hidden', !rewardAvailability.shouldShowEntry);
+    btnRewardJar.classList.remove('hidden');
   }
   if (btnRewardXhs) {
-    btnRewardXhs.classList.toggle('hidden', !rewardAvailability.shouldShowEntry);
-  }
-  if (rewardAvailability.supported) {
-    // 9.53.3+ 容器内配合赞赏能力开启关闭容器挽留开关（由客户端决定实际是否展示）
-    setAppCloseRetentionEnabled(true);
+    // 网页版仅保留免费投币加油彩蛋，隐藏小红书端内官方赞赏按钮
+    btnRewardXhs.classList.add('hidden');
   }
 }
 
@@ -464,13 +451,7 @@ async function openRewardJar() {
   await syncAuthorRewardEntry();
   renderRewardCheerCount();
   if (rewardJarStatus) {
-    if (rewardAvailability.supported) {
-      rewardJarStatus.textContent = '点击上方金色按钮即可调起小红书官方作者赞赏面板，也可以免费投币加油~';
-    } else if (rewardAvailability.isInXhsContainer) {
-      rewardJarStatus.textContent = '当前客户端版本暂未开放官方赞赏入口，你可以免费投一枚加油奶蛙币鼓励作者~';
-    } else {
-      rewardJarStatus.textContent = '当前为浏览器预览态：在小红书 App（9.53.3+）内打开即可拉起官方赞赏面板~';
-    }
+    rewardJarStatus.textContent = '点击上方按钮免费投一枚加油奶蛙币，浏览器本地会自动保存你的应援记录~';
   }
   rewardJarOverlay.classList.remove('hidden');
 }
@@ -968,15 +949,29 @@ async function getXhsClientVersion() {
   }
 }
 
-async function loadCoinsFromContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.getStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
+function webStorageRead(key) {
   try {
-    const res = await miniTool.getStorage({ key: 'milkfrog_coins' });
-    if (res && res.data !== null && res.data !== undefined) {
-      const parsed = Number(JSON.parse(res.data));
+    return window.localStorage ? window.localStorage.getItem(key) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function webStorageWrite(key, raw) {
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem(key, raw);
+    }
+  } catch (e) {
+    // 忽略无痕模式或配额限制
+  }
+}
+
+async function loadCoinsFromContainer() {
+  try {
+    const raw = webStorageRead('milkfrog_coins');
+    if (raw !== null && raw !== undefined) {
+      const parsed = Number(JSON.parse(raw));
       if (Number.isFinite(parsed) && parsed >= 0) {
         coinBalance = Math.floor(parsed);
         renderCoinBalance(false);
@@ -988,18 +983,7 @@ async function loadCoinsFromContainer() {
 }
 
 async function saveCoinsToContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.setStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
-  try {
-    await miniTool.setStorage({
-      key: 'milkfrog_coins',
-      data: JSON.stringify(coinBalance),
-    });
-  } catch (e) {
-    // 忽略容器低版本或配额错误
-  }
+  webStorageWrite('milkfrog_coins', JSON.stringify(coinBalance));
 }
 
 const leaderboard = new XhsLeaderboard();
@@ -1141,14 +1125,10 @@ function syncPlayerVendingProps(celebrate = false) {
 }
 
 async function loadVendingPropsFromContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.getStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
   try {
-    const res = await miniTool.getStorage({ key: 'milkfrog_vending_props' });
-    if (res && res.data) {
-      const parsed = JSON.parse(res.data);
+    const raw = webStorageRead('milkfrog_vending_props');
+    if (raw) {
+      const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.owned)) {
         parsed.owned.forEach((id) => vendingInventory.owned.add(String(id)));
       }
@@ -1166,22 +1146,14 @@ async function loadVendingPropsFromContainer() {
 }
 
 async function saveVendingPropsToContainer() {
-  const miniTool = window.xhs && window.xhs.miniTool;
-  if (!miniTool || typeof miniTool.setStorage !== 'function') return;
-  const ver = await getXhsClientVersion();
-  if (ver < 9460) return;
-  try {
-    await miniTool.setStorage({
-      key: 'milkfrog_vending_props',
-      data: JSON.stringify({
-        owned: Array.from(vendingInventory.owned),
-        handProp: vendingInventory.handProp,
-        halo: vendingInventory.halo,
-      }),
-    });
-  } catch (e) {
-    // 忽略低版本或配额异常
-  }
+  webStorageWrite(
+    'milkfrog_vending_props',
+    JSON.stringify({
+      owned: Array.from(vendingInventory.owned),
+      handProp: vendingInventory.handProp,
+      halo: vendingInventory.halo,
+    })
+  );
 }
 
 function isVendingOpen() {
@@ -3803,9 +3775,7 @@ async function bootstrap() {
     await zoneManager.loadZone(startZoneId, 'default', zoneContext);
     showToast(
       '🏛️',
-      startZoneId === 'lobby1F'
-        ? '欢迎来到奶蛙小区！正前方是电梯，右上角 📷 拍照支持存相册、发笔记与晒评论区~'
-        : '已从评论区快照直达打卡现场，快来继续逛逛吧~',
+      '欢迎来到奶蛙小区 3D 网页版！正前方是电梯，右上角 ⚙️ 工具可拍照下载明信片、切换视角与昼夜氛围~',
       4500
     );
   } catch (err) {

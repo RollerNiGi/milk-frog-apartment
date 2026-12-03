@@ -2301,6 +2301,11 @@ body,
   background: #cdecc8;
 }
 
+.postcard-btn.hidden,
+#btn-postcard-ai.hidden {
+  display: none !important;
+}
+
 /* ==================== 🫙 奶蛙作者赞赏罐弹窗 ==================== */
 .reward-jar-btn {
   background: rgba(255, 229, 174, 0.96);
