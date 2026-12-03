@@ -634,19 +634,72 @@ function renderAiChatMessages() {
 }
 
 async function openAiConcierge() {
-  if (!aiComputerOverlay) return;
   keys.clear();
   if (joystickState.pointerId !== null) resetJoystick();
-  hideModal();
   closeWardrobe(true);
-  aiComputerOverlay.classList.remove('hidden');
-  updateAiStatusText();
+  closePostcardModal();
+  closeRewardJar();
+  closeVendingMachine();
 
-  if (!aiHistoryLoaded) {
-    aiHistoryLoaded = true;
-    await aiConcierge.loadHistory();
-  }
-  renderAiChatMessages();
+  modalTitle.textContent = '💻 1F 前台 · 奶蛙小区导览电脑';
+  modalBody.textContent = '';
+
+  const intro = document.createElement('div');
+  intro.className = 'notice-item';
+  const introTitle = document.createElement('strong');
+  introTitle.textContent = '🗺️ 欢迎使用 1F 前台导览终端（网页版）';
+  intro.appendChild(introTitle);
+  intro.appendChild(
+    document.createTextNode('点击下方任意热门地点即可一键直达，所有金币、道具与穿搭都会自动保存在浏览器本地~')
+  );
+  modalBody.appendChild(intro);
+
+  const spots = [
+    { zoneId: 'basementB1', icon: '🏎️', name: 'B1 地下卡丁车大赛道', desc: '漂移小喷 · 3 圈计时赛赢金币' },
+    { zoneId: 'gym1F', icon: '🏋️', name: '1F 奶蛙元气健身房', desc: '举铁卧推 · 力举地球猛男奶蛙画' },
+    { zoneId: 'room101', icon: '🧊', name: '101 二奶闺房 & 蔚蓝露台', desc: '通透冰蓝美学 · 无边镜面水池' },
+    { zoneId: 'myRoom', icon: '🛏️', name: '201 作者的房间', desc: '衣柜 360° 换装 · 奶蛙作者赞赏罐' },
+    { zoneId: 'room202', icon: '🐱', name: '202 干脆面的房间', desc: '接小鱼干小游戏赚金币' },
+    { zoneId: 'room203', icon: '🥚', name: '203 奶蛋的房间', desc: '戳戳奶蛋大作战赚金币' },
+    { zoneId: 'room402', icon: '🩷', name: '402 奶蛙三宝屋', desc: '粉色奶蛙团 · 奶黄猫猫团 · 旋风奶蛙' },
+    { zoneId: 'room404', icon: '🐭', name: '404 饲养员办公室', desc: '满屋 6 只奶鼠与 7 颗奶蛋开饭狂欢' },
+    { zoneId: 'room405', icon: '🧹', name: '405 保洁办公室', desc: '中央奶蛙主管 & 橘子保洁团' },
+    { zoneId: 'room406', icon: '🐱', name: '406 🐭🐱 猫咪乐园', desc: '满屋 14 只不同花色小猫咪' },
+  ];
+
+  const list = document.createElement('div');
+  list.className = 'elevator-list';
+  spots.forEach((sp) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'elevator-btn';
+    const left = document.createElement('span');
+    left.className = 'elev-code';
+    left.textContent = sp.icon;
+    const mid = document.createElement('span');
+    mid.className = 'elev-info';
+    const nEl = document.createElement('strong');
+    nEl.textContent = sp.name;
+    const dEl = document.createElement('span');
+    dEl.textContent = sp.desc;
+    mid.appendChild(nEl);
+    mid.appendChild(dEl);
+    const go = document.createElement('span');
+    go.className = 'elev-tag';
+    go.textContent = '直达 →';
+    btn.appendChild(left);
+    btn.appendChild(mid);
+    btn.appendChild(go);
+    btn.addEventListener('click', () => {
+      hideModal();
+      soundFX.playDoorOpen();
+      zoneManager.loadZone(sp.zoneId, 'default', zoneContext);
+    });
+    list.appendChild(btn);
+  });
+
+  modalBody.appendChild(list);
+  modalOverlay.classList.remove('hidden');
 }
 
 function closeAiConcierge() {
@@ -967,6 +1020,8 @@ function webStorageWrite(key, raw) {
   }
 }
 
+let bestCoinRecord = 0;
+
 async function loadCoinsFromContainer() {
   try {
     const raw = webStorageRead('milkfrog_coins');
@@ -977,13 +1032,23 @@ async function loadCoinsFromContainer() {
         renderCoinBalance(false);
       }
     }
+    const rawBest = webStorageRead('milkfrog_best_coins');
+    if (rawBest !== null && rawBest !== undefined) {
+      const parsedBest = Number(JSON.parse(rawBest));
+      if (Number.isFinite(parsedBest) && parsedBest >= 0) {
+        bestCoinRecord = Math.floor(parsedBest);
+      }
+    }
+    bestCoinRecord = Math.max(bestCoinRecord, coinBalance);
   } catch (e) {
     // 忽略未初始化缓存
   }
 }
 
 async function saveCoinsToContainer() {
+  bestCoinRecord = Math.max(bestCoinRecord, coinBalance);
   webStorageWrite('milkfrog_coins', JSON.stringify(coinBalance));
+  webStorageWrite('milkfrog_best_coins', JSON.stringify(bestCoinRecord));
 }
 
 const leaderboard = new XhsLeaderboard();
@@ -1533,244 +1598,30 @@ function createNoticesDom() {
 
 async function openNoticeBoard() {
   noticeBoardOpenId += 1;
-  const sessionId = noticeBoardOpenId;
-  const isCancelled = () =>
-    sessionId !== noticeBoardOpenId || modalOverlay.classList.contains('hidden');
-
-  modalTitle.textContent = '📌 奶蛙小区 1F 公告栏 & 金币榜';
+  modalTitle.textContent = '📌 奶蛙小区 1F 公告栏 & 我的档案';
   modalBody.textContent = '';
 
-  const tabsBar = document.createElement('div');
-  tabsBar.className = 'board-tabs';
-  const tabRank = document.createElement('button');
-  tabRank.type = 'button';
-  tabRank.className = 'board-tab-btn active';
-  tabRank.textContent = '🏆 金币排行榜';
-  const tabNotice = document.createElement('button');
-  tabNotice.type = 'button';
-  tabNotice.className = 'board-tab-btn';
-  tabNotice.textContent = '📌 小区公告';
-  tabsBar.appendChild(tabRank);
-  tabsBar.appendChild(tabNotice);
-
-  const rankPanel = document.createElement('div');
-  const noticePanel = createNoticesDom();
-  noticePanel.style.display = 'none';
-
-  modalBody.appendChild(tabsBar);
-  modalBody.appendChild(rankPanel);
-  modalBody.appendChild(noticePanel);
-  modalOverlay.classList.remove('hidden');
-
-  function switchTab(name) {
-    const showRank = name === 'rank';
-    tabRank.classList.toggle('active', showRank);
-    tabNotice.classList.toggle('active', !showRank);
-    rankPanel.style.display = showRank ? 'block' : 'none';
-    noticePanel.style.display = showRank ? 'none' : 'block';
-  }
-
-  tabRank.addEventListener('click', () => {
-    soundFX.playSwitch();
-    switchTab('rank');
-  });
-  tabNotice.addEventListener('click', () => {
-    soundFX.playSwitch();
-    switchTab('notice');
-  });
-
-  // 排行榜工具栏（总榜 / 周榜 / 日榜 + 刷新）
-  let activePeriod = 'all';
-  const toolbar = document.createElement('div');
-  toolbar.className = 'rank-toolbar';
-  const periodWrap = document.createElement('div');
-  periodWrap.className = 'rank-periods';
-  const periodDefs = [
-    { key: 'all', label: '总榜' },
-    { key: 'week', label: '周榜' },
-    { key: 'day', label: '日榜' },
-  ];
-  const periodBtns = [];
-  for (let i = 0; i < periodDefs.length; i += 1) {
-    const def = periodDefs[i];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = def.key === activePeriod ? 'rank-period-btn active' : 'rank-period-btn';
-    btn.textContent = def.label;
-    btn.addEventListener('click', () => {
-      if (activePeriod === def.key) return;
-      activePeriod = def.key;
-      for (let j = 0; j < periodBtns.length; j += 1) {
-        periodBtns[j].el.classList.toggle('active', periodBtns[j].key === activePeriod);
-      }
-      soundFX.playSwitch();
-      loadRankView(false);
-    });
-    periodWrap.appendChild(btn);
-    periodBtns.push({ key: def.key, el: btn });
-  }
-
-  const refreshBtn = document.createElement('button');
-  refreshBtn.type = 'button';
-  refreshBtn.className = 'rank-refresh-btn';
-  refreshBtn.textContent = '🔄 刷新';
-  refreshBtn.addEventListener('click', () => {
-    const now = Date.now();
-    if (now - lastManualRefreshTs < 10000) {
-      showToast('⏱️', '刚刚已刷新，请稍候几秒再试~', 2000);
-      return;
-    }
-    lastManualRefreshTs = now;
-    soundFX.playPop();
-    loadRankView(true);
-  });
-
-  toolbar.appendChild(periodWrap);
-  toolbar.appendChild(refreshBtn);
-
-  // 我的排名卡片
   const myCard = document.createElement('div');
   myCard.className = 'my-rank-card';
+  myCard.style.marginBottom = '12px';
   const myLeft = document.createElement('div');
   const myMain = document.createElement('div');
-  myMain.textContent = '我的排名：加载中…';
+  myMain.textContent = `🏆 历史最高金币：${Math.max(bestCoinRecord, coinBalance)} 🪙`;
   const mySub = document.createElement('div');
   mySub.className = 'my-rank-sub';
-  mySub.textContent = `当前本地金币：${coinBalance} 🪙`;
+  const permTotal = VENDING_CATALOG.filter((it) => it.kind === 'perm').length;
+  mySub.textContent = `已解锁贩卖机永久道具：${vendingInventory.owned.size} / ${permTotal} 件 · 数据保存在浏览器本地`;
   myLeft.appendChild(myMain);
   myLeft.appendChild(mySub);
+
   const myCoinBadge = document.createElement('div');
   myCoinBadge.textContent = `🪙 ${coinBalance}`;
   myCard.appendChild(myLeft);
   myCard.appendChild(myCoinBadge);
 
-  // 榜单列表容器
-  const listBox = document.createElement('div');
-  listBox.className = 'rank-list-box';
-
-  rankPanel.appendChild(toolbar);
-  rankPanel.appendChild(myCard);
-  rankPanel.appendChild(listBox);
-
-  function renderStateMessage(msg) {
-    listBox.textContent = '';
-    const box = document.createElement('div');
-    box.className = 'rank-state-box';
-    box.textContent = msg;
-    listBox.appendChild(box);
-  }
-
-  function hideLeaderboardAndDegrade() {
-    tabsBar.style.display = 'none';
-    rankPanel.style.display = 'none';
-    noticePanel.style.display = 'block';
-    modalTitle.textContent = '📌 奶蛙小区 1F 公告栏';
-  }
-
-  async function loadRankView(forceRefresh) {
-    renderStateMessage('正在拉取小区金币排行榜…');
-    refreshBtn.disabled = true;
-
-    // 先检查容器环境；若在 9.51+ 容器中且有未提交金币，先顺手同步一次成绩
-    const availability = await leaderboard.checkAvailability();
-    if (isCancelled()) return;
-
-    if (!availability.available) {
-      refreshBtn.disabled = false;
-      if (availability.reason === 'unauthorized') {
-        hideLeaderboardAndDegrade();
-        return;
-      }
-      myMain.textContent = '我的金币余额（本地模式）';
-      mySub.textContent =
-        availability.reason === 'low_version'
-          ? '排行榜需要小红书客户端 9.51 及以上版本'
-          : '在小红书小工具容器（9.51+）中打开即可参与全服金币排名';
-      renderStateMessage(
-        availability.reason === 'low_version'
-          ? '当前客户端版本低于 9.51，暂不支持排行榜。升级小红书后即可查看小区住户金币排名！'
-          : '当前为普通浏览器预览环境，未注入小红书排行榜接口。打包上传至创服平台并勾选「用户头像昵称授权」后，即可在真机查看全服住户金币排名！'
-      );
-      return;
-    }
-
-    if (coinBalance > 0) {
-      const submitRes = await leaderboard.submitCoinsNow(coinBalance);
-      if (isCancelled()) return;
-      if (submitRes.reason === 'unauthorized') {
-        hideLeaderboardAndDegrade();
-        return;
-      }
-    }
-
-    const res = await leaderboard.fetchBoard(activePeriod, {
-      forceRefresh,
-      isCancelled,
-      onWarming: (attempt, maxRetries) => {
-        if (!isCancelled()) {
-          renderStateMessage(`榜单数据正在预热中，自动重试 (${attempt}/${maxRetries})…`);
-        }
-      },
-    });
-    if (isCancelled()) return;
-    refreshBtn.disabled = false;
-
-    if (!res.ok) {
-      if (res.reason === 'unauthorized') {
-        hideLeaderboardAndDegrade();
-        return;
-      }
-      if (res.reason === 'rate_limited') {
-        renderStateMessage('当前查询住户较多，请稍后再点击刷新。');
-        return;
-      }
-      if (res.reason === 'not_ready') {
-        renderStateMessage('榜单缓存仍在准备中，请稍后点击右上角「刷新」重试。');
-        return;
-      }
-      renderStateMessage('暂时无法获取排行榜数据，请稍后重试。');
-      return;
-    }
-
-    const summary = formatMyRankSummary(res.myRank);
-    myMain.textContent = `我的排名：${summary.main}`;
-    mySub.textContent = summary.sub;
-    myCoinBadge.textContent = `🪙 ${coinBalance}`;
-
-    listBox.textContent = '';
-    if (!res.list.length) {
-      renderStateMessage('本期还没有住户上榜，快去 202 干脆面的房间玩小游戏抢占榜首吧！');
-      return;
-    }
-
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < res.list.length; i += 1) {
-      const entry = res.list[i];
-      const row = document.createElement('div');
-      row.className = 'rank-row';
-
-      const pos = document.createElement('span');
-      pos.className = 'rank-pos';
-      const r = Number(entry.rank) || i + 1;
-      pos.textContent = r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `#${r}`;
-
-      const nick = document.createElement('span');
-      nick.className = 'rank-nick';
-      nick.textContent = entry.nickname ? String(entry.nickname) : '奶蛙住户';
-
-      const score = document.createElement('span');
-      score.className = 'rank-score';
-      score.textContent = `${entry.score} 🪙`;
-
-      row.appendChild(pos);
-      row.appendChild(nick);
-      row.appendChild(score);
-      frag.appendChild(row);
-    }
-    listBox.appendChild(frag);
-  }
-
-  loadRankView(false);
+  modalBody.appendChild(myCard);
+  modalBody.appendChild(createNoticesDom());
+  modalOverlay.classList.remove('hidden');
 }
 
 // ==================== 电梯楼层选择弹窗（支持后续无限扩展楼层） ====================

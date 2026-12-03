@@ -156,12 +156,11 @@ export class XhsAvatarArchive {
   }
 
   async _readLocal() {
-    const miniTool = await this._getLocalApi();
-    if (!miniTool) return null;
     try {
-      const res = await miniTool.getStorage({ key: LOCAL_STORAGE_KEY });
-      if (!res || res.data === null || res.data === undefined) return null;
-      const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      if (!window.localStorage) return null;
+      const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
       const cleanStyle = this.sanitizeStyle(parsed.style || parsed);
       if (!cleanStyle) return null;
@@ -173,14 +172,10 @@ export class XhsAvatarArchive {
   }
 
   async _writeLocal(payload) {
-    const miniTool = await this._getLocalApi();
-    if (!miniTool) return false;
     try {
-      const res = await miniTool.setStorage({
-        key: LOCAL_STORAGE_KEY,
-        data: JSON.stringify(payload),
-      });
-      return Boolean(res && res.errMsg === 'setStorage:ok');
+      if (!window.localStorage) return false;
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+      return true;
     } catch (e) {
       return false;
     }
@@ -234,20 +229,10 @@ export class XhsAvatarArchive {
   }
 
   /**
-   * 启动加载：先秒读本地缓存，再异步核对云端存档
+   * 网页版启动加载：直接从浏览器 localStorage 即时恢复角色穿搭
    */
   async loadInitial(onApplyStyle) {
     const apply = typeof onApplyStyle === 'function' ? onApplyStyle : () => {};
-
-    const localApi = await this._getLocalApi();
-    const cloudApi = await this._getCloudApi();
-
-    if (!localApi && !cloudApi) {
-      this._emitStatus('preview', '', false);
-      return;
-    }
-
-    // 1. 先读本地缓存实现首屏即时恢复
     const localRec = await this._readLocal();
     if (localRec && !this.hasLocalDirtyEdit) {
       this.localUpdatedAt = localRec.updatedAt;
@@ -259,57 +244,11 @@ export class XhsAvatarArchive {
       };
       apply(localRec.style, 'local');
     }
-
-    if (!cloudApi) {
-      this._emitStatus('local_saved', '💾 穿搭已保存在本机', false);
-      return;
-    }
-
-    // 2. 异步查询小红书云端存档
-    this._emitStatus('cloud_loading', '☁️ 正在读取小红书云端穿搭...', true);
-    const cloudRes = await this._queryCloudProfile();
-
-    if (!cloudRes.ok) {
-      if (cloudRes.reason === 'unauthorized') {
-        // 未授权或白名单未开通：静默降级为本地保存，不展示云端报错
-        this._emitStatus('local_saved', '💾 穿搭已保存在本机', false);
-      } else {
-        this._emitStatus('cloud_retry', '💾 已使用本机穿搭（云端稍后同步）', true);
-      }
-      return;
-    }
-
-    const remote = cloudRes.record;
-    if (remote) {
-      if (!this.hasLocalDirtyEdit && remote.updatedAt >= this.localUpdatedAt) {
-        this.localUpdatedAt = remote.updatedAt;
-        this.latestPayload = {
-          slot: RECORD_SLOT,
-          v: SCHEMA_VERSION,
-          style: remote.style,
-          updatedAt: remote.updatedAt,
-        };
-        apply(remote.style, 'cloud');
-        await this._writeLocal(this.latestPayload);
-        this._emitStatus('cloud_synced', '☁️ 已恢复小红书云端穿搭', true);
-        return;
-      }
-      // 本地比云端更新（或启动瞬间用户刚改了穿搭），将最新本地穿搭同步上云
-      if (this.latestPayload) {
-        this._scheduleCloudSync(false);
-        return;
-      }
-    } else if (this.latestPayload) {
-      // 云端尚无记录但本地已有保存的穿搭，顺手同步一份上云
-      this._scheduleCloudSync(false);
-      return;
-    }
-
-    this._emitStatus('cloud_synced', '☁️ 小红书云存档已就绪', true);
+    this._emitStatus('local_saved', '💾 穿搭已自动保存在浏览器本地', false);
   }
 
   /**
-   * 玩家修改外观时调用：立即写入本地缓存，并防抖合并落云
+   * 玩家修改外观时调用：立即写入浏览器 localStorage
    */
   saveAppearance(style) {
     const cleanStyle = this.sanitizeStyle(style);
@@ -325,27 +264,15 @@ export class XhsAvatarArchive {
       updatedAt: now,
     };
 
-    // 1. 本地 Storage 即时落盘
     this._writeLocal(this.latestPayload).then((savedLocal) => {
-      if (!this.status.cloudSupported && savedLocal) {
-        this._emitStatus('local_saved', '💾 穿搭已保存在本机', false);
+      if (savedLocal) {
+        this._emitStatus('local_saved', '💾 穿搭已自动保存在浏览器本地', false);
       }
     });
-
-    // 2. 防抖同步至小红书云存储
-    this._scheduleCloudSync(false);
   }
 
-  /**
-   * 关闭衣帽间 / 切后台时立即冲刷待同步的云存档（仍遵守冷却间隔）
-   */
   flushCloudSync() {
-    if (!this.latestPayload || !this.hasLocalDirtyEdit) return;
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    this._scheduleCloudSync(true);
+    // 网页版仅使用浏览器本地存档，无需云同步
   }
 
   _scheduleCloudSync(immediate) {

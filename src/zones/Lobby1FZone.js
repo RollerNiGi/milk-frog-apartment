@@ -627,15 +627,15 @@ export default class Lobby1FZone {
       ctx.fillStyle = '#7ce8ff';
       ctx.font = 'bold 26px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('🤖 奶蛙 AI 智能电脑', w / 2, 58);
+      ctx.fillText('💻 奶蛙小区导览电脑', w / 2, 58);
 
       ctx.fillStyle = '#fbd450';
       ctx.font = 'bold 20px sans-serif';
-      ctx.fillText('✨ 小红书 AI 文本驱动', w / 2, 108);
+      ctx.fillText('🗺️ 全楼层房间一键直达', w / 2, 108);
 
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.font = 'bold 17px sans-serif';
-      ctx.fillText('点击对话 · 导览 / 写文案 / 闲聊', w / 2, 154);
+      ctx.fillText('点击查看热门房间 · 飙车 / 吸猫 / 换装', w / 2, 154);
     });
     const screenPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(0.74, 0.44),
@@ -684,7 +684,7 @@ export default class Lobby1FZone {
     this._addCollider(1.65, 4.25, -4.2, -2.9);
 
     const msgs = [
-      '🛎️ 叮！一楼物业小管家：「前台右侧那台智能电脑已接入小红书 AI，快去和它聊天、写打卡文案吧~」',
+      '🛎️ 叮！一楼物业小管家：「前台右侧的导览电脑可以一键直达小区各个热门房间，快去试试吧~」',
       '🛎️ 「叮咚！201、202、203 的快递都已签收放好啦，今天也要元气满满！」',
     ];
 
@@ -704,7 +704,7 @@ export default class Lobby1FZone {
 
     this._registerInteractable({
       id: 'lobby-ai-computer',
-      label: '💻 使用一楼前台「奶蛙 AI 智能电脑」（小红书 AI 文本生成）',
+      label: '💻 使用一楼前台「小区导览电脑」（楼层介绍与一键直达）',
       object: aiPc,
       position: new THREE.Vector3(3.45, 1.35, -2.55),
       radius: 2.45,
