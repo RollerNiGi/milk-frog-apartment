@@ -629,7 +629,19 @@ body,
   align-items: center;
   justify-content: center;
   z-index: 100;
-  transition: opacity 0.35s ease;
+  transition: opacity 0.2s ease;
+}
+
+.zone-transition.seamless {
+  background: rgba(255, 246, 220, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+
+.zone-transition.seamless .transition-card {
+  display: none;
 }
 
 .webgl-fallback {

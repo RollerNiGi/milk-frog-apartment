@@ -9,5 +9,14 @@ export default defineConfig({
   },
   build: {
     target: ['es2017', 'chrome61'],
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) {
+            return 'vendor-three';
+          }
+        },
+      },
+    },
   },
 });

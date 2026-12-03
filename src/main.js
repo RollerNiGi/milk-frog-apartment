@@ -2058,11 +2058,13 @@ function isOutdoorZone(id) {
   return id === 'outdoor';
 }
 
-// ==================== 分区域动态加载管理器 ====================
+// ==================== 分区域无缝加载管理器 ====================
+let slowLoaderTimer = null;
+
 const zoneManager = new ZoneManager({
   scene,
   renderer,
-  onBeforeLoad(meta) {
+  onBeforeLoad(meta, prevId, isFastSwitch) {
     closeWardrobe(true);
     closeAiConcierge();
     closePostcardModal();
@@ -2071,17 +2073,45 @@ const zoneManager = new ZoneManager({
     soundFX.stopKartEngine();
     player.isResting = false;
     playerState.position.y = 0;
-    transitionTitle.textContent = `正在前往 ${meta.icon} ${meta.name}`;
-    transitionSub.textContent = '按需加载 3D 区域模块中...';
-    loadingProgress.style.width = '10%';
-    transitionEl.classList.remove('hidden');
     interactPromptEl.classList.add('hidden');
+
+    if (slowLoaderTimer) {
+      clearTimeout(slowLoaderTimer);
+      slowLoaderTimer = null;
+    }
+
+    if (prevId) {
+      // 切房无缝模式：先用轻量暖色柔光淡入，不弹厚重加载弹窗
+      transitionEl.classList.add('seamless');
+      transitionEl.classList.remove('hidden');
+      if (!isFastSwitch) {
+        // 仅当网络较慢（超过 260ms 未完成）时再展示进度卡片提示
+        slowLoaderTimer = setTimeout(() => {
+          transitionTitle.textContent = `正在前往 ${meta.icon} ${meta.name}`;
+          transitionSub.textContent = '加载房间资源中...';
+          loadingProgress.style.width = '45%';
+          transitionEl.classList.remove('seamless');
+        }, 260);
+      }
+    } else {
+      // 首屏启动：正常显示启动进度卡
+      transitionEl.classList.remove('seamless');
+      transitionTitle.textContent = `正在进入 ${meta.icon} ${meta.name}`;
+      transitionSub.textContent = '正在准备 3D 奶蛙小区...';
+      loadingProgress.style.width = '20%';
+      transitionEl.classList.remove('hidden');
+    }
   },
   onProgress(percent, message) {
     loadingProgress.style.width = `${percent}%`;
     transitionSub.textContent = message;
   },
-  onZoneLoaded({ meta, spawn, prevId, memory }) {
+  onZoneLoaded({ meta, spawn, prevId, isFastSwitch, memory }) {
+    if (slowLoaderTimer) {
+      clearTimeout(slowLoaderTimer);
+      slowLoaderTimer = null;
+    }
+
     // 放置玩家到目标区域出生点
     playerState.position.copy(spawn.position);
     playerState.yaw = spawn.yaw;
@@ -2117,8 +2147,8 @@ const zoneManager = new ZoneManager({
     memStatsEl.textContent = `GEO: ${memory.geometries} | TEX: ${memory.textures}`;
 
     const actionText = prevId
-      ? `已卸载 [${zoneManager.getZoneMeta(prevId)?.name}] → 按需加载 [${meta.name}]`
-      : `默认区域已加载：${meta.name} (${meta.moduleLabel})`;
+      ? `无缝切换：[${zoneManager.getZoneMeta(prevId)?.name}] → [${meta.name}]`
+      : `已进入 ${meta.name}（后台静默预加载其他楼层中）`;
     loaderLogEl.textContent = actionText;
 
     zoneChips.forEach((chip) => {
@@ -2132,9 +2162,28 @@ const zoneManager = new ZoneManager({
       btnCollapseCustomizer.textContent = '▾';
     }
 
+    // 首屏加载完毕后，延迟 500ms 在后台静默预加载其余房间模块，后续推门/坐电梯瞬间切换
+    if (!prevId) {
+      setTimeout(() => {
+        zoneManager.preloadAllZones([
+          'hallway',
+          'outdoor',
+          'myRoom',
+          'room202',
+          'gym1F',
+          'security1F',
+          'room101',
+          'hallway3F',
+          'hallway4F',
+          'basementB1',
+        ]);
+      }, 500);
+    }
+
     setTimeout(() => {
       transitionEl.classList.add('hidden');
-    }, 180);
+      transitionEl.classList.remove('seamless');
+    }, isFastSwitch ? 65 : 120);
   },
 });
 

@@ -23,7 +23,9 @@ export class ZoneManager {
     this.scene.add(this.zoneRoot);
 
     this.loadedModulesHistory = new Set();
+    this.moduleCache = new Map();
     this.isTransitioning = false;
+    this._preloadStarted = false;
   }
 
   registerZone(meta) {
@@ -34,8 +36,85 @@ export class ZoneManager {
     return this.registry.get(id);
   }
 
+  _getModuleCacheKey(meta) {
+    return meta.moduleLabel || meta.id;
+  }
+
+  isModuleReady(zoneId) {
+    const meta = this.registry.get(zoneId);
+    if (!meta) return false;
+    const entry = this.moduleCache.get(this._getModuleCacheKey(meta));
+    return Boolean(entry && entry.exports);
+  }
+
+  _loadModuleCached(meta) {
+    const key = this._getModuleCacheKey(meta);
+    const existing = this.moduleCache.get(key);
+    if (existing) {
+      return existing.exports ? Promise.resolve(existing.exports) : existing.promise;
+    }
+    const promise = Promise.resolve()
+      .then(() => meta.loader())
+      .then((exports) => {
+        this.moduleCache.set(key, { exports, promise: null });
+        return exports;
+      })
+      .catch((err) => {
+        this.moduleCache.delete(key);
+        throw err;
+      });
+    this.moduleCache.set(key, { exports: null, promise });
+    return promise;
+  }
+
   /**
-   * 动态切换并按需加载目标区域
+   * 后台静默预加载所有已注册区域模块（空闲分批拉取，不阻塞首屏与主线程）
+   * @param {string[]} priorityIds 优先预加载的区域 ID 列表
+   */
+  preloadAllZones(priorityIds = []) {
+    if (this._preloadStarted) return;
+    this._preloadStarted = true;
+
+    const seenKeys = new Set();
+    const queue = [];
+
+    const enqueue = (zoneId) => {
+      const meta = this.registry.get(zoneId);
+      if (!meta) return;
+      const key = this._getModuleCacheKey(meta);
+      if (seenKeys.has(key) || this.isModuleReady(zoneId)) return;
+      seenKeys.add(key);
+      queue.push(meta);
+    };
+
+    for (let i = 0; i < priorityIds.length; i += 1) {
+      enqueue(priorityIds[i]);
+    }
+    for (const zoneId of this.registry.keys()) {
+      enqueue(zoneId);
+    }
+
+    const scheduleIdle =
+      typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+        ? (cb) => window.requestIdleCallback(cb, { timeout: 1200 })
+        : (cb) => setTimeout(cb, 120);
+
+    const pump = () => {
+      if (queue.length === 0) return;
+      // 每次并发预载 2 个独立区域模块，兼顾速度与带宽
+      const batch = queue.splice(0, 2);
+      Promise.allSettled(batch.map((m) => this._loadModuleCached(m))).finally(() => {
+        if (queue.length > 0) {
+          scheduleIdle(pump);
+        }
+      });
+    };
+
+    scheduleIdle(pump);
+  }
+
+  /**
+   * 动态切换并无缝加载目标区域
    * @param {string} zoneId 目标区域 ID
    * @param {string} spawnKey 出生点名称（例如 'fromHallway', 'fromRoom201', 'default'）
    * @param {object} context 传给区域构建器的上下文（音效、弹窗、回调等）
@@ -49,14 +128,26 @@ export class ZoneManager {
 
     this.isTransitioning = true;
     const prevId = this.currentZoneId;
+    const isFastSwitch = Boolean(prevId && this.isModuleReady(zoneId));
 
-    this.onBeforeLoad(meta, prevId);
-    this.onProgress(15, prevId ? `卸载旧区域 [${this.registry.get(prevId)?.name}] GPU 资源...` : '初始化渲染管线...');
+    this.onBeforeLoad(meta, prevId, isFastSwitch);
+    if (!isFastSwitch) {
+      this.onProgress(20, prevId ? `正在加载 [${meta.name}]...` : '初始化 3D 渲染管线...');
+    }
 
-    // 短暂让出主线程以播放过渡动画
-    await this._sleep(160);
+    // 1. 若尚未预载完成，先异步拉取目标模块（此时仍保留旧画面，不闪黑屏）
+    const moduleExports = await this._loadModuleCached(meta);
+    this.loadedModulesHistory.add(zoneId);
+    const ZoneClass = moduleExports.default;
 
-    // 1. 卸载并彻底释放旧区域资源
+    if (!isFastSwitch) {
+      this.onProgress(70, `构建 [${meta.name}] 3D 场景...`);
+    }
+
+    // 让出一帧确保轻量淡入幕布生效后再切换 3D 节点
+    await this._nextFrame();
+
+    // 2. 卸载并彻底释放旧区域资源
     if (this.currentZone) {
       if (typeof this.currentZone.dispose === 'function') {
         this.currentZone.dispose();
@@ -66,17 +157,6 @@ export class ZoneManager {
       this.currentZone = null;
     }
 
-    this.onProgress(48, `动态按需加载模块: ${meta.moduleLabel}...`);
-    await this._sleep(160);
-
-    // 2. 动态 ES Module 按需加载区域代码
-    const moduleExports = await meta.loader();
-    this.loadedModulesHistory.add(zoneId);
-    const ZoneClass = moduleExports.default;
-
-    this.onProgress(78, `构建 [${meta.name}] 3D 卡通几何与碰撞体...`);
-    await this._sleep(140);
-
     // 3. 实例化并构建新区域（支持通过 meta.options 复用参数化空房模块）
     const zoneInstance = new ZoneClass(context, meta.options);
     zoneInstance.build();
@@ -85,8 +165,9 @@ export class ZoneManager {
     this.currentZone = zoneInstance;
     this.currentZoneId = zoneId;
 
-    this.onProgress(100, `已就绪！欢迎来到 ${meta.name}`);
-    await this._sleep(140);
+    if (!isFastSwitch) {
+      this.onProgress(100, `已就绪！欢迎来到 ${meta.name}`);
+    }
 
     const spawn =
       (zoneInstance.spawnPoints && zoneInstance.spawnPoints[spawnKey]) ||
@@ -101,6 +182,7 @@ export class ZoneManager {
       zone: zoneInstance,
       spawn,
       prevId,
+      isFastSwitch,
       memory: this.getMemoryStats(),
     });
 
@@ -137,6 +219,13 @@ export class ZoneManager {
     if (this.currentZone && typeof this.currentZone.applyTimeOfDay === 'function') {
       this.currentZone.applyTimeOfDay(mode);
     }
+  }
+
+  _nextFrame() {
+    if (typeof requestAnimationFrame === 'function') {
+      return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    return new Promise((resolve) => setTimeout(resolve, 16));
   }
 
   _sleep(ms) {
