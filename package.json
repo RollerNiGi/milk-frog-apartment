@@ -1,0 +1,18 @@
+{
+  "name": "milk-frog-apartment-3d",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "build:minitool": "node scripts/build-minitool.mjs",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

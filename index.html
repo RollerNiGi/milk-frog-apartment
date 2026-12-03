@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#fff6dc" />
+    <title>奶蛙小区 · 3D 卡通房间模拟器</title>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body, #app { width: 100%; height: 100%; overflow: hidden; background: #fff6dc; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: #362e29; }
+      .zone-transition { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #fff6dc; display: flex; align-items: center; justify-content: center; z-index: 100; }
+      .transition-card { background: #fffdf4; border: 4px solid #4a3c1e; border-radius: 28px; padding: 26px 32px; text-align: center; min-width: 260px; max-width: 88%; }
+      .transition-title { margin-top: 10px; font-size: 19px; font-weight: 900; color: #312721; }
+      .transition-sub { margin-top: 6px; font-size: 13px; color: #77665a; }
+    </style>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="webgl-canvas"></canvas>
+
+      <!-- WebGL 不可用或上下文丢失时的友好兜底界面 -->
+      <div id="webgl-fallback" class="webgl-fallback hidden" role="alert">
+        <div class="transition-card">
+          <div class="frog-spinner">🏠</div>
+          <div class="transition-title" id="fallback-title">3D 渲染暂时不可用</div>
+          <div class="transition-sub" id="fallback-sub">当前设备或环境暂不支持 WebGL 3D 场景，可尝试重新打开页面。</div>
+        </div>
+      </div>
+
+      <!-- 区域切换过渡遮罩（静态首屏可见，JS 就绪后自动淡出） -->
+      <div id="zone-transition" class="zone-transition" role="status" aria-live="polite">
+        <div class="transition-card">
+          <div class="frog-spinner">💛</div>
+          <div id="transition-title" class="transition-title">奶蛙小区 · 3D 房间模拟器</div>
+          <div id="transition-sub" class="transition-sub">正在准备 1F 小区大厅，若长时间未进入请重新打开</div>
+          <div class="loading-bar">
+            <div id="loading-progress" class="loading-progress"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 左上角：区域信息 & 分区域加载一体化可折叠卡片 -->
+      <div class="hud-top-left">
+        <div class="location-badge zone-loader-panel collapsed" id="zone-loader-panel">
+          <div class="location-header" id="zone-panel-toggle" title="点击展开或收起分区域快速传送列表">
+            <span class="loc-icon" id="zone-icon">🏛️</span>
+            <div class="loc-info">
+              <div class="loc-name" id="zone-name">1F 小区大厅</div>
+              <div class="loc-desc" id="zone-desc">北侧主大门直通室外沙滩 · 左侧健身房与 101 二奶闺房 · 右侧保安室</div>
+            </div>
+            <div class="coin-pill" id="coin-pill" title="我的金币余额（在 202 干脆面的房间可玩小游戏赚金币）">
+              <span>🪙</span>
+              <span id="coin-balance">0</span>
+            </div>
+            <button type="button" class="panel-collapse-btn" id="btn-collapse-zone" aria-expanded="false" aria-label="展开或收起分区域加载">▾</button>
+          </div>
+          <div class="zone-panel-body" id="zone-panel-body">
+            <div class="zone-panel-subbar">
+              <span class="dot-live"></span>
+              <span>分区域加载 · 点击直达</span>
+              <span class="mem-tag" id="mem-stats">GEO: 0 | TEX: 0</span>
+            </div>
+            <div class="zone-chips" id="zone-chips">
+              <button class="zone-chip" data-zone="hallway">
+                <span class="chip-status"></span>
+                <span>🏢 2F走廊</span>
+              </button>
+              <button class="zone-chip" data-zone="myRoom">
+                <span class="chip-status"></span>
+                <span>🛏️ 201作者的房间</span>
+              </button>
+              <button class="zone-chip" data-zone="room202">
+                <span class="chip-status"></span>
+                <span>🐱 202干脆面</span>
+              </button>
+              <button class="zone-chip" data-zone="room203">
+                <span class="chip-status"></span>
+                <span>🥚 203奶蛋</span>
+              </button>
+              <button class="zone-chip" data-zone="room206">
+                <span class="chip-status"></span>
+                <span>🛁 206juicy浴室</span>
+              </button>
+              <button class="zone-chip" data-zone="room208">
+                <span class="chip-status"></span>
+                <span>🐶 208奶狗房</span>
+              </button>
+              <button class="zone-chip" data-zone="balcony208">
+                <span class="chip-status"></span>
+                <span>🏖️ 208沙滩阳台</span>
+              </button>
+              <button class="zone-chip" data-zone="balcony">
+                <span class="chip-status"></span>
+                <span>🌿 201阳台</span>
+              </button>
+              <button class="zone-chip active" data-zone="lobby1F">
+                <span class="chip-status"></span>
+                <span>🏛️ 1F大厅</span>
+              </button>
+              <button class="zone-chip" data-zone="outdoor">
+                <span class="chip-status"></span>
+                <span>🏖️ 室外沙滩</span>
+              </button>
+              <button class="zone-chip" data-zone="room101">
+                <span class="chip-status"></span>
+                <span>🧊 101二奶闺房</span>
+              </button>
+              <button class="zone-chip" data-zone="balcony101">
+                <span class="chip-status"></span>
+                <span>🌊 101蓝露台</span>
+              </button>
+              <button class="zone-chip" data-zone="gym1F">
+                <span class="chip-status"></span>
+                <span>🏋️ 1F健身房</span>
+              </button>
+              <button class="zone-chip" data-zone="security1F">
+                <span class="chip-status"></span>
+                <span>🛡️ 1F保安室</span>
+              </button>
+              <button class="zone-chip" data-zone="basementB1">
+                <span class="chip-status"></span>
+                <span>🏎️ B1地下赛道</span>
+              </button>
+              <button class="zone-chip" data-zone="hallway3F">
+                <span class="chip-status"></span>
+                <span>🏢 3F走廊</span>
+              </button>
+              <button class="zone-chip" data-zone="room301">
+                <span class="chip-status"></span>
+                <span>💛 301奶妈房</span>
+              </button>
+              <button class="zone-chip" data-zone="room302">
+                <span class="chip-status"></span>
+                <span>🥋 302奶蛙武馆</span>
+              </button>
+              <button class="zone-chip" data-zone="room303">
+                <span class="chip-status"></span>
+                <span>🌱 303豌豆尖奶蛙</span>
+              </button>
+              <button class="zone-chip" data-zone="room304">
+                <span class="chip-status"></span>
+                <span>🌟 304女明星家</span>
+              </button>
+              <button class="zone-chip" data-zone="closet304">
+                <span class="chip-status"></span>
+                <span>👗 304衣帽间</span>
+              </button>
+              <button class="zone-chip" data-zone="room305">
+                <span class="chip-status"></span>
+                <span>🎓 305校长室</span>
+              </button>
+              <button class="zone-chip" data-zone="balcony305">
+                <span class="chip-status"></span>
+                <span>🏰 305大学阳台</span>
+              </button>
+              <button class="zone-chip" data-zone="room306">
+                <span class="chip-status"></span>
+                <span>✨ 306神的住所</span>
+              </button>
+              <button class="zone-chip" data-zone="hallway4F">
+                <span class="chip-status"></span>
+                <span>🏢 4F走廊</span>
+              </button>
+              <button class="zone-chip" data-zone="room402">
+                <span class="chip-status"></span>
+                <span>🩷 402奶蛙三宝</span>
+              </button>
+              <button class="zone-chip" data-zone="room404">
+                <span class="chip-status"></span>
+                <span>🐭 404饲养员办</span>
+              </button>
+              <button class="zone-chip" data-zone="room405">
+                <span class="chip-status"></span>
+                <span>🧹 405保洁办</span>
+              </button>
+              <button class="zone-chip" data-zone="room406">
+                <span class="chip-status"></span>
+                <span>🐱 406 🐭🐱</span>
+              </button>
+            </div>
+            <div class="loader-log" id="loader-log">默认已加载：1F 小区大厅 (Lobby1FZone)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右上角：视角、光照、音效快捷按钮 & 房间装扮面板（默认全部收起，统一避让小程序右上角关闭/胶囊按钮） -->
+      <div class="hud-top-right" id="hud-top-right">
+        <div class="top-right-drawer collapsed" id="top-right-drawer">
+          <button
+            id="btn-toggle-top-actions"
+            class="pill-btn top-actions-toggle-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="top-right-actions"
+            title="展开或收起右上角快捷工具"
+          >
+            <span>⚙️</span>
+            <span>工具</span>
+            <span class="top-actions-caret" id="top-actions-caret">▾</span>
+          </button>
+          <div class="top-right-actions" id="top-right-actions">
+            <button id="btn-camera-mode" class="pill-btn" title="切换第一/第三人称视角 (V)">
+              <span>🎥</span>
+              <span id="camera-mode-label">第三人称</span>
+            </button>
+            <button id="btn-time-mode" class="pill-btn" title="切换时间氛围 (T)">
+              <span id="time-mode-icon">☀️</span>
+              <span id="time-mode-label">晴朗白天</span>
+            </button>
+            <button id="btn-sound" class="pill-btn" title="音效开关 (M)">
+              <span id="sound-icon">🔊</span>
+              <span>音效</span>
+            </button>
+            <button id="btn-photo-snap" class="pill-btn photo-snap-btn" title="拍摄 3D 打卡照：存相册 / 发笔记 / 晒评论区 (P)">
+              <span>📷</span>
+              <span>拍照</span>
+            </button>
+            <button id="btn-reward-jar" class="pill-btn reward-jar-btn hidden" title="打开奶蛙小区「作者赞赏罐」支持作者">
+              <span>🫙</span>
+              <span>赞赏</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 房间专属装扮小面板（仅在“我的房间”内显示，默认收起） -->
+        <div id="room-customizer" class="room-customizer collapsed hidden">
+          <div class="customizer-header" id="customizer-toggle">
+            <span class="customizer-title">🎨 房间风格装扮</span>
+            <button type="button" class="panel-collapse-btn" id="btn-collapse-customizer" aria-label="展开或收起房间风格面板">▾</button>
+          </div>
+          <div class="customizer-body">
+            <div class="customizer-row">
+              <span class="row-label">墙纸</span>
+              <div class="swatch-group" id="wall-swatches">
+                <button class="swatch active" data-wall="yellow" style="background:#fbd450" title="奶蛋黄"></button>
+                <button class="swatch" data-wall="oat" style="background:#eed4a0" title="奶油麦色"></button>
+                <button class="swatch" data-wall="sage" style="background:#a7d4a2" title="豆绿眼眸"></button>
+                <button class="swatch" data-wall="amber" style="background:#f5bb3d" title="暖阳金黄"></button>
+              </div>
+            </div>
+            <div class="customizer-row">
+              <span class="row-label">地毯</span>
+              <div class="swatch-group" id="rug-swatches">
+                <button class="swatch active" data-rug="yellow" style="background:#fbd450" title="奶蛋黄"></button>
+                <button class="swatch" data-rug="oat" style="background:#eed4a0" title="奶油麦色"></button>
+                <button class="swatch" data-rug="sage" style="background:#88c083" title="豆绿眼眸"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中央准星（第一人称时显示） -->
+      <div id="crosshair" class="crosshair hidden"></div>
+
+      <!-- 交互提示条 -->
+      <div id="interact-prompt" class="interact-prompt hidden">
+        <span class="key-cap">E</span>
+        <span id="interact-label">进入 201 作者的房间</span>
+        <span class="click-hint">或直接点击</span>
+      </div>
+
+      <!-- 卡通气泡对话 / 通知 -->
+      <div id="toast-bubble" class="toast-bubble hidden">
+        <span class="toast-emoji" id="toast-emoji">💬</span>
+        <span id="toast-text">欢迎来到奶蛙小区！</span>
+      </div>
+
+      <!-- 移动端虚拟摇杆与右侧动作按键 -->
+      <div id="mobile-controls" class="mobile-controls" aria-label="移动端虚拟控制">
+        <div id="mobile-joystick" class="joystick-zone">
+          <div class="joystick-base">
+            <span class="joy-arrow up">▲</span>
+            <span class="joy-arrow down">▼</span>
+            <span class="joy-arrow left">◀</span>
+            <span class="joy-arrow right">▶</span>
+            <div id="joystick-knob" class="joystick-knob"></div>
+          </div>
+        </div>
+
+        <div class="mobile-action-pad">
+          <button type="button" id="btn-mobile-sprint" class="mobile-mini-btn" title="切换慢走/小跑">
+            <span>🏃</span>
+            <span id="mobile-sprint-label">慢走</span>
+          </button>
+          <button type="button" id="btn-mobile-interact" class="mobile-interact-btn disabled" disabled>
+            <span class="interact-btn-icon" id="mobile-interact-icon">👆</span>
+            <span id="mobile-interact-text">靠近互动</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- B1 卡丁车驾驶专属赛车 HUD（上车驾驶时自动显示） -->
+      <div id="kart-hud" class="kart-hud hidden" aria-label="卡丁车赛车仪表盘">
+        <div class="kart-top-bar">
+          <span id="kart-mode-tag" class="kart-mode-tag">🏎️ 自由练车</span>
+          <span class="kart-sep">|</span>
+          <span id="kart-lap-text" class="kart-stat">LAP 0</span>
+          <span class="kart-sep">|</span>
+          <span id="kart-timer-text" class="kart-stat">⏱️ 0.0s</span>
+          <span class="kart-sep">|</span>
+          <span id="kart-coins-text" class="kart-stat">🪙 0</span>
+        </div>
+
+        <div id="kart-countdown" class="kart-countdown hidden">3</div>
+
+        <div class="kart-dash">
+          <div class="kart-speed-box">
+            <span id="kart-speed-val" class="kart-speed-val">0</span>
+            <span class="kart-speed-unit">KM/H</span>
+          </div>
+          <div class="kart-nitro-wrap">
+            <div class="kart-nitro-head">
+              <span>⚡ 氮气</span>
+              <span id="kart-drift-badge" class="kart-drift-badge">Space 漂移集气</span>
+            </div>
+            <div class="kart-nitro-track">
+              <div id="kart-nitro-fill" class="kart-nitro-fill"></div>
+            </div>
+          </div>
+          <div class="kart-btn-row">
+            <button id="btn-kart-item" class="kart-action-btn kart-item-btn" type="button" title="按 F 使用道具">
+              <span id="kart-item-label">❓ 空道具 [F]</span>
+            </button>
+            <button id="btn-kart-drift" class="kart-action-btn kart-drift-btn" type="button" title="按住 Space 漂移">
+              <span>🔥 漂移</span>
+            </button>
+            <button id="btn-kart-race" class="kart-action-btn kart-race-btn" type="button" title="开启 3 圈极限计时赛">
+              <span id="kart-race-label">🏆 3圈赛</span>
+            </button>
+            <button id="btn-kart-paint" class="kart-action-btn" type="button" title="切换卡丁车涂装">
+              <span>🎨</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部操作指引（桌面端显示） -->
+      <div class="hud-bottom">
+        <div class="controls-bar">
+          <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> 移动</span>
+          <span><kbd>Shift</kbd> 小跑</span>
+          <span><kbd>鼠标拖拽</kbd> 旋转视角</span>
+          <span><kbd>滚轮</kbd> 缩放</span>
+          <span><kbd>E</kbd> / <kbd>点击物体</kbd> 互动</span>
+          <span><kbd>V</kbd> 切换视角</span>
+        </div>
+      </div>
+
+      <!-- 公告栏 / 电脑屏幕弹窗 -->
+      <div id="modal-overlay" class="modal-overlay hidden">
+        <div class="modal-card">
+          <div class="modal-header">
+            <span id="modal-title">📌 奶蛙小区 1F 公告栏</span>
+            <button id="modal-close" class="modal-close">✕</button>
+          </div>
+          <div id="modal-body" class="modal-body"></div>
+        </div>
+      </div>
+
+      <!-- 📸 3D 拍立得打卡相机弹窗（存相册 / 一键发笔记 / 晒到评论区） -->
+      <div id="photo-postcard-overlay" class="modal-overlay hidden">
+        <div class="postcard-card" role="dialog" aria-label="奶蛙小区 3D 打卡照">
+          <div class="modal-header">
+            <span>📸 奶蛙小区 · 3D 拍立得打卡照</span>
+            <button id="postcard-close" class="modal-close" type="button" aria-label="关闭拍照弹窗">✕</button>
+          </div>
+          <div class="postcard-body">
+            <div class="postcard-img-wrap">
+              <img id="postcard-preview-img" class="postcard-preview-img" alt="奶蛙小区 3D 打卡明信片" />
+            </div>
+            <div class="postcard-fields">
+              <div class="postcard-field-head">
+                <span>打卡文案（可自由编辑，直接带去发笔记或晒评论）</span>
+                <button id="btn-postcard-ai" class="wardrobe-mini-btn" type="button">✨ AI 写文案</button>
+              </div>
+              <input
+                id="postcard-title-input"
+                class="postcard-input"
+                type="text"
+                maxlength="20"
+                placeholder="笔记标题（最多 20 字）"
+              />
+              <textarea
+                id="postcard-content-input"
+                class="postcard-textarea"
+                rows="3"
+                maxlength="300"
+                placeholder="写下你的逛小区心得或战绩..."
+              ></textarea>
+            </div>
+            <div class="postcard-actions">
+              <button id="btn-postcard-save" class="postcard-btn postcard-btn-save" type="button">💾 存相册</button>
+              <button id="btn-postcard-note" class="postcard-btn postcard-btn-note" type="button">📝 发笔记</button>
+              <button id="btn-postcard-comment" class="postcard-btn postcard-btn-comment" type="button">💬 晒评论区</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🫙 奶蛙作者赞赏罐弹窗（小红书 9.53.3+ 官方赞赏 rewardAuthor + 免费投币加油彩蛋） -->
+      <div id="reward-jar-overlay" class="modal-overlay hidden">
+        <div class="reward-jar-card" role="dialog" aria-label="奶蛙小区作者赞赏罐">
+          <div class="modal-header">
+            <span>🫙 奶蛙小区 · 作者赞赏罐</span>
+            <button id="reward-jar-close" class="modal-close" type="button" aria-label="关闭作者赞赏罐">✕</button>
+          </div>
+          <div class="reward-jar-body">
+            <div class="reward-jar-hero">
+              <div id="reward-jar-emblem" class="reward-jar-emblem" aria-hidden="true">🫙</div>
+              <div class="reward-jar-badge">
+                <span>💛</span>
+                <span id="reward-jar-cheers-text">已收到 0 枚加油奶蛙币</span>
+              </div>
+            </div>
+            <p class="reward-jar-note">
+              感谢你来到「奶蛙小区」做客！从 B1 地下卡丁车赛道、1F 健身房与 AI 前台，到 101 蔚蓝露台和 406 满屋小猫咪，都是作者一砖一瓦搭出的 3D 卡通小世界 🐸✨
+            </p>
+            <div class="reward-jar-actions">
+              <button id="btn-reward-xhs" class="reward-jar-btn-primary hidden" type="button">
+                💛 赞赏作者 · 请奶蛙喝杯奶茶
+              </button>
+              <button id="btn-reward-cheer" class="reward-jar-btn-cheer" type="button">
+                🪙 免费投 1 枚加油奶蛙币（不扣金币）
+              </button>
+            </div>
+            <div id="reward-jar-status" class="reward-jar-status">
+              你的每一次赞赏与鼓励，都会化作奶蛙小区新房间与新玩法的灵感！
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🥤 2F 走廊金币自动贩卖机弹窗 -->
+      <div id="vending-overlay" class="modal-overlay hidden">
+        <div class="vending-card" role="dialog" aria-label="奶蛙小区金币自动贩卖机">
+          <div class="modal-header">
+            <span>🥤 奶蛙小区 · 金币自动贩卖机</span>
+            <div class="vending-head-right">
+              <span class="vending-coin-badge">🪙 <strong id="vending-coin-balance">0</strong></span>
+              <button id="vending-close" class="modal-close" type="button" aria-label="关闭贩卖机">✕</button>
+            </div>
+          </div>
+          <div class="vending-body">
+            <div id="vending-buff-bar" class="vending-buff-bar hidden">
+              <span id="vending-buff-text">✨ 当前生效增益</span>
+              <button id="btn-vending-reset-size" class="wardrobe-mini-btn hidden" type="button">恢复原体型</button>
+            </div>
+            <div id="vending-items-grid" class="vending-items-grid"></div>
+            <div class="vending-footer">
+              <button id="btn-vending-free-sip" class="vending-free-btn" type="button">🥤 免费试喝一口气泡水</button>
+              <span class="vending-tip">去 202 / 203 小游戏、B1 飙车或 406 吸猫可赚更多金币~</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1F 前台 AI 智能电脑对话弹窗（接入小红书 window.xhs.AI） -->
+      <div id="ai-computer-overlay" class="modal-overlay hidden">
+        <div class="ai-pc-card" role="dialog" aria-label="奶蛙小区前台 AI 智能电脑">
+          <div class="modal-header">
+            <span>💻 1F 前台 · 奶蛙 AI 智能电脑</span>
+            <div class="ai-pc-head-actions">
+              <button id="ai-pc-clear" class="wardrobe-mini-btn" type="button" title="清空历史对话">🧹 清空</button>
+              <button id="ai-pc-close" class="modal-close" type="button" aria-label="关闭智能电脑">✕</button>
+            </div>
+          </div>
+          <div class="ai-pc-toolbar">
+            <div class="ai-model-switch" id="ai-model-switch">
+              <button type="button" class="ai-model-btn active" data-model="deepseek-v4-flash">🤖 DeepSeek-V4</button>
+              <button type="button" class="ai-model-btn" data-model="dots-3-note-prev">🔴 小红书点点</button>
+            </div>
+            <span id="ai-pc-status" class="ai-pc-status">准备就绪</span>
+          </div>
+          <div id="ai-chat-messages" class="ai-chat-messages" aria-live="polite"></div>
+          <div class="ai-quick-prompts" id="ai-quick-prompts">
+            <button type="button" class="ai-quick-chip" data-prompt="请介绍一下奶蛙小区各楼层有哪些好玩的房间？">🗺️ 小区楼层导览</button>
+            <button type="button" class="ai-quick-chip" data-prompt="帮我写一条逛完3D奶蛙小区的小红书种草打卡文案，带标题和emoji">📝 写小红书打卡文案</button>
+            <button type="button" class="ai-quick-chip" data-prompt="B1地下卡丁车大赛道怎么跑才能拿金牌？">🏎️ B1赛车金牌攻略</button>
+            <button type="button" class="ai-quick-chip" data-prompt="406房间里都有哪些可爱的小猫咪？">🐱 406猫咪屋介绍</button>
+          </div>
+          <form id="ai-chat-form" class="ai-chat-form">
+            <input
+              id="ai-chat-input"
+              class="ai-chat-input"
+              type="text"
+              maxlength="400"
+              autocomplete="off"
+              placeholder="问问前台 AI 管家：房间攻略、写文案或随便聊聊..."
+            />
+            <button id="ai-chat-send" class="ai-chat-send" type="submit">发送</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 202 干脆面赚金币小游戏弹窗 -->
+      <div id="minigame-overlay" class="modal-overlay hidden">
+        <div class="minigame-card">
+          <div class="modal-header">
+            <span>🐱 干脆面接小鱼干 · 赚金币</span>
+            <button id="minigame-close" class="modal-close" type="button">✕</button>
+          </div>
+          <div class="minigame-hud">
+            <span>⏱️ <strong id="mg-time">25s</strong></span>
+            <span id="mg-hearts">❤️❤️❤️</span>
+            <span class="mg-coin-tag">🪙 <strong id="mg-coins">+0</strong></span>
+          </div>
+          <div class="minigame-stage">
+            <canvas id="minigame-canvas" class="minigame-canvas"></canvas>
+            <div id="mg-result-box" class="mg-result-box">
+              <div id="mg-result-title" class="mg-result-title">🐟 干脆面接小鱼干</div>
+              <div id="mg-result-sub" class="mg-result-sub">左右拖动或按 ← → 移动干脆面接零食赚金币，躲开黄瓜！</div>
+              <button id="mg-start-btn" class="mg-start-btn" type="button">🎮 开始赚金币（25秒）</button>
+            </div>
+          </div>
+          <div class="minigame-legend">
+            <span>🐟 +2🪙</span>
+            <span>🥫 +5🪙</span>
+            <span>🍜 +8🪙</span>
+            <span>🥒 躲开!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 203 奶蛋赚金币小游戏弹窗 -->
+      <div id="naidan-game-overlay" class="modal-overlay hidden">
+        <div class="minigame-card">
+          <div class="modal-header">
+            <span>🥚 戳戳奶蛋大作战 · 赚金币</span>
+            <button id="naidan-game-close" class="modal-close" type="button">✕</button>
+          </div>
+          <div class="minigame-hud">
+            <span>⏱️ <strong id="ng-time">25s</strong></span>
+            <span id="ng-hearts">❤️❤️❤️</span>
+            <span class="mg-coin-tag">🪙 <strong id="ng-coins">+0</strong></span>
+          </div>
+          <div class="minigame-stage">
+            <canvas id="naidan-game-canvas" class="minigame-canvas"></canvas>
+            <div id="ng-result-box" class="mg-result-box">
+              <div id="ng-result-title" class="mg-result-title">🥚 戳戳奶蛋大作战</div>
+              <div id="ng-result-sub" class="mg-result-sub">快速点中冒头的奶蛋赚金币，别点到坏闹钟 ⏰！</div>
+              <button id="ng-start-btn" class="mg-start-btn" type="button">🎮 开始戳奶蛋（25秒）</button>
+            </div>
+          </div>
+          <div class="minigame-legend">
+            <span>🥚 +2🪙</span>
+            <span>🧣 +5🪙</span>
+            <span>🎄 +8🪙</span>
+            <span>⏰ 别点!</span>
+          </div>
+        </div>
+      </div>
+      <!-- 201 衣柜实时换装侧边面板（不遮挡 3D 主角，支持拖拽旋转查看全身） -->
+      <aside id="wardrobe-panel" class="wardrobe-panel hidden" aria-label="衣柜换装间">
+        <div class="wardrobe-header">
+          <div class="wardrobe-title-wrap">
+            <span id="wardrobe-title" class="wardrobe-title">👔 201 衣柜换装间</span>
+            <span class="wardrobe-sub">拖拽画面可 360° 预览穿搭</span>
+          </div>
+          <div class="wardrobe-head-actions">
+            <button id="wardrobe-turn" class="wardrobe-mini-btn" type="button" title="转身查看背面">🔄 转身</button>
+            <button id="wardrobe-random" class="wardrobe-mini-btn" type="button" title="随机穿搭">🎲 随机</button>
+            <button id="wardrobe-close" class="modal-close" type="button" aria-label="关闭衣柜">✕</button>
+          </div>
+        </div>
+        <div id="wardrobe-sync-bar" class="wardrobe-sync-bar hidden" role="status" aria-live="polite">
+          <span id="wardrobe-sync-text" class="wardrobe-sync-text"></span>
+          <button id="wardrobe-sync-retry" class="wardrobe-sync-btn hidden" type="button">🔄 同步</button>
+        </div>
+        <div id="wardrobe-body" class="wardrobe-body"></div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
