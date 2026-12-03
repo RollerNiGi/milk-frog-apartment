@@ -1009,6 +1009,60 @@ body,
   background: #fff8e4;
 }
 
+.rank-row.is-me {
+  background: #ffe999;
+  box-shadow: inset 0 0 0 2px #4a3c1e;
+}
+
+.rank-nick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.rank-nick-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5b4822;
+  flex-shrink: 0;
+}
+
+.rank-nick-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px solid #4a3c1e;
+  background: #fffdf5;
+  color: #3a2f17;
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+}
+
+.rank-nick-input:focus {
+  border-color: #d9822b;
+  background: #ffffff;
+}
+
+.rank-nick-save {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 2px solid #4a3c1e;
+  background: #fbd966;
+  color: #3a2f17;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rank-nick-save:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .rank-pos {
   width: 40px;
   font-weight: 900;

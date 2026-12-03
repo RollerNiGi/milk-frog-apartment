@@ -3,7 +3,7 @@ import * as toonFactory from './utils/toonFactory.js';
 import { ZoneManager } from './core/ZoneManager.js';
 import { PlayerAvatar, AVATAR_STYLE_CONFIG } from './core/PlayerAvatar.js';
 import { soundFX } from './utils/soundFX.js';
-import { XhsLeaderboard } from './utils/xhsLeaderboard.js';
+import { createWebLeaderboard } from './utils/webLeaderboard.js';
 import { XhsAvatarArchive } from './utils/xhsAvatarArchive.js';
 import { XhsAiConcierge } from './utils/xhsAiConcierge.js';
 import {
@@ -1051,7 +1051,7 @@ async function saveCoinsToContainer() {
   webStorageWrite('milkfrog_best_coins', JSON.stringify(bestCoinRecord));
 }
 
-const leaderboard = new XhsLeaderboard();
+const webLeaderboard = createWebLeaderboard();
 
 function addCoins(amount) {
   const delta = Math.max(0, Math.floor(Number(amount) || 0));
@@ -1061,7 +1061,7 @@ function addCoins(amount) {
   soundFX.playCoin();
   triggerVibrateShort(delta >= 5 ? 'medium' : 'light');
   saveCoinsToContainer();
-  leaderboard.scheduleSubmitCoins(coinBalance);
+  webLeaderboard.scheduleSubmitScore(Math.max(bestCoinRecord, coinBalance));
   if (isVendingOpen()) renderVendingShop();
 }
 
@@ -1598,30 +1598,253 @@ function createNoticesDom() {
 
 async function openNoticeBoard() {
   noticeBoardOpenId += 1;
-  modalTitle.textContent = '📌 奶蛙小区 1F 公告栏 & 我的档案';
+  const sessionId = noticeBoardOpenId;
+  const isCancelled = () =>
+    sessionId !== noticeBoardOpenId || modalOverlay.classList.contains('hidden');
+
+  modalTitle.textContent = '📌 奶蛙小区 1F 公告栏 & 全服金币榜';
   modalBody.textContent = '';
 
+  const tabsBar = document.createElement('div');
+  tabsBar.className = 'board-tabs';
+  const tabRank = document.createElement('button');
+  tabRank.type = 'button';
+  tabRank.className = 'board-tab-btn active';
+  tabRank.textContent = '🏆 全服金币榜';
+  const tabNotice = document.createElement('button');
+  tabNotice.type = 'button';
+  tabNotice.className = 'board-tab-btn';
+  tabNotice.textContent = '📌 小区公告';
+  tabsBar.appendChild(tabRank);
+  tabsBar.appendChild(tabNotice);
+
+  const rankPanel = document.createElement('div');
+  const noticePanel = createNoticesDom();
+  noticePanel.style.display = 'none';
+
+  modalBody.appendChild(tabsBar);
+  modalBody.appendChild(rankPanel);
+  modalBody.appendChild(noticePanel);
+  modalOverlay.classList.remove('hidden');
+
+  function switchTab(name) {
+    const showRank = name === 'rank';
+    tabRank.classList.toggle('active', showRank);
+    tabNotice.classList.toggle('active', !showRank);
+    rankPanel.style.display = showRank ? 'block' : 'none';
+    noticePanel.style.display = showRank ? 'none' : 'block';
+  }
+
+  tabRank.addEventListener('click', () => {
+    soundFX.playSwitch();
+    switchTab('rank');
+  });
+  tabNotice.addEventListener('click', () => {
+    soundFX.playSwitch();
+    switchTab('notice');
+  });
+
+  // 昵称设置条（免登录自定义小区昵称）
+  const nickBar = document.createElement('div');
+  nickBar.className = 'rank-nick-bar';
+  const nickLabel = document.createElement('span');
+  nickLabel.className = 'rank-nick-label';
+  nickLabel.textContent = '住户昵称';
+  const nickInput = document.createElement('input');
+  nickInput.type = 'text';
+  nickInput.className = 'rank-nick-input';
+  nickInput.maxLength = 16;
+  nickInput.placeholder = '输入你的小区昵称（最多16字）';
+  nickInput.value = webLeaderboard.getNickname();
+  const nickSaveBtn = document.createElement('button');
+  nickSaveBtn.type = 'button';
+  nickSaveBtn.className = 'rank-nick-save';
+  nickSaveBtn.textContent = '保存';
+  nickBar.appendChild(nickLabel);
+  nickBar.appendChild(nickInput);
+  nickBar.appendChild(nickSaveBtn);
+
+  // 排行榜工具栏（总榜 / 周榜 / 日榜 + 刷新）
+  let activePeriod = 'all';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'rank-toolbar';
+  const periodWrap = document.createElement('div');
+  periodWrap.className = 'rank-periods';
+  const periodDefs = [
+    { key: 'all', label: '总榜' },
+    { key: 'week', label: '周榜' },
+    { key: 'day', label: '日榜' },
+  ];
+  const periodBtns = [];
+  for (let i = 0; i < periodDefs.length; i += 1) {
+    const def = periodDefs[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = def.key === activePeriod ? 'rank-period-btn active' : 'rank-period-btn';
+    btn.textContent = def.label;
+    btn.addEventListener('click', () => {
+      if (activePeriod === def.key) return;
+      activePeriod = def.key;
+      for (let j = 0; j < periodBtns.length; j += 1) {
+        periodBtns[j].el.classList.toggle('active', periodBtns[j].key === activePeriod);
+      }
+      soundFX.playSwitch();
+      loadRankView(false);
+    });
+    periodWrap.appendChild(btn);
+    periodBtns.push({ key: def.key, el: btn });
+  }
+
+  const refreshBtn = document.createElement('button');
+  refreshBtn.type = 'button';
+  refreshBtn.className = 'rank-refresh-btn';
+  refreshBtn.textContent = '🔄 刷新';
+  refreshBtn.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - lastManualRefreshTs < 5000) {
+      showToast('⏱️', '刚刚已刷新，请稍候几秒再试~', 1800);
+      return;
+    }
+    lastManualRefreshTs = now;
+    soundFX.playPop();
+    loadRankView(true);
+  });
+
+  toolbar.appendChild(periodWrap);
+  toolbar.appendChild(refreshBtn);
+
+  // 我的排名卡片
+  const permTotal = VENDING_CATALOG.filter((it) => it.kind === 'perm').length;
+  const bestCoins = Math.max(bestCoinRecord, coinBalance);
   const myCard = document.createElement('div');
   myCard.className = 'my-rank-card';
-  myCard.style.marginBottom = '12px';
   const myLeft = document.createElement('div');
   const myMain = document.createElement('div');
-  myMain.textContent = `🏆 历史最高金币：${Math.max(bestCoinRecord, coinBalance)} 🪙`;
+  myMain.textContent = '我的排名：加载中…';
   const mySub = document.createElement('div');
   mySub.className = 'my-rank-sub';
-  const permTotal = VENDING_CATALOG.filter((it) => it.kind === 'perm').length;
-  mySub.textContent = `已解锁贩卖机永久道具：${vendingInventory.owned.size} / ${permTotal} 件 · 数据保存在浏览器本地`;
+  mySub.textContent = `历史最高 ${bestCoins} 🪙 · 贩卖机道具 ${vendingInventory.owned.size}/${permTotal}`;
   myLeft.appendChild(myMain);
   myLeft.appendChild(mySub);
-
   const myCoinBadge = document.createElement('div');
   myCoinBadge.textContent = `🪙 ${coinBalance}`;
   myCard.appendChild(myLeft);
   myCard.appendChild(myCoinBadge);
 
-  modalBody.appendChild(myCard);
-  modalBody.appendChild(createNoticesDom());
-  modalOverlay.classList.remove('hidden');
+  // 榜单列表容器
+  const listBox = document.createElement('div');
+  listBox.className = 'rank-list-box';
+
+  rankPanel.appendChild(nickBar);
+  rankPanel.appendChild(toolbar);
+  rankPanel.appendChild(myCard);
+  rankPanel.appendChild(listBox);
+
+  function renderStateMessage(msg) {
+    listBox.textContent = '';
+    const box = document.createElement('div');
+    box.className = 'rank-state-box';
+    box.textContent = msg;
+    listBox.appendChild(box);
+  }
+
+  async function saveNicknameAndSync() {
+    const nextRaw = nickInput.value.trim();
+    if (!nextRaw) {
+      showToast('💡', '昵称不能为空哦~', 1800);
+      return;
+    }
+    const setRes = webLeaderboard.setNickname(nextRaw);
+    nickInput.value = setRes.nickname;
+    nickSaveBtn.disabled = true;
+    soundFX.playPop();
+    const syncScore = Math.max(bestCoinRecord, coinBalance);
+    if (syncScore > 0) {
+      await webLeaderboard.submitScoreNow(syncScore);
+    }
+    if (isCancelled()) return;
+    nickSaveBtn.disabled = false;
+    showToast('✅', `昵称已更新为「${setRes.nickname}」`, 2000);
+    loadRankView(true);
+  }
+
+  nickSaveBtn.addEventListener('click', saveNicknameAndSync);
+  nickInput.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      saveNicknameAndSync();
+    }
+  });
+
+  async function loadRankView(forceRefresh) {
+    renderStateMessage('正在拉取全服金币排行榜…');
+    refreshBtn.disabled = true;
+
+    const currentBest = Math.max(bestCoinRecord, coinBalance);
+    if (currentBest > 0) {
+      await webLeaderboard.submitScoreNow(currentBest);
+      if (isCancelled()) return;
+    }
+
+    const res = await webLeaderboard.fetchBoard(activePeriod, { forceRefresh });
+    if (isCancelled()) return;
+    refreshBtn.disabled = false;
+
+    if (!res.ok) {
+      myMain.textContent = `🏆 本地最高金币：${currentBest} 🪙`;
+      if (res.reason === 'local_preview') {
+        renderStateMessage('当前为本地预览环境（未连接 Cloudflare D1）。部署到 Cloudflare Pages 并绑定 D1 数据库「DB」后，即可开启全服多玩家实时排名！');
+      } else if (res.reason === 'db_not_bound') {
+        renderStateMessage('尚未在 Cloudflare Pages 绑定 D1 数据库（变量名需为 DB），完成绑定并重新部署后即可启用全服排行榜。');
+      } else {
+        renderStateMessage('暂时无法连接云端排行榜，请稍后点击右上角「刷新」重试。');
+      }
+      return;
+    }
+
+    if (res.myRank && res.myRank.rank) {
+      myMain.textContent = `我的排名：第 ${res.myRank.rank} 名（${res.myRank.score} 🪙）`;
+    } else if (currentBest > 0) {
+      myMain.textContent = `我的排名：未进入本期榜单（最高 ${currentBest} 🪙）`;
+    } else {
+      myMain.textContent = '我的排名：暂未上榜（去 202 玩小游戏赚金币吧！）';
+    }
+    myCoinBadge.textContent = `🪙 ${coinBalance}`;
+
+    listBox.textContent = '';
+    if (!res.list.length) {
+      renderStateMessage('本期还没有住户上榜，快去 202 干脆面的房间玩小游戏抢占榜首吧！');
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < res.list.length; i += 1) {
+      const entry = res.list[i];
+      const row = document.createElement('div');
+      row.className = entry.isMe ? 'rank-row is-me' : 'rank-row';
+
+      const pos = document.createElement('span');
+      pos.className = 'rank-pos';
+      const r = Number(entry.rank) || i + 1;
+      pos.textContent = r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `#${r}`;
+
+      const nick = document.createElement('span');
+      nick.className = 'rank-nick';
+      nick.textContent = entry.isMe ? `${entry.nickname}（我）` : entry.nickname || '奶蛙住户';
+
+      const score = document.createElement('span');
+      score.className = 'rank-score';
+      score.textContent = `${entry.score} 🪙`;
+
+      row.appendChild(pos);
+      row.appendChild(nick);
+      row.appendChild(score);
+      frag.appendChild(row);
+    }
+    listBox.appendChild(frag);
+  }
+
+  loadRankView(false);
 }
 
 // ==================== 电梯楼层选择弹窗（支持后续无限扩展楼层） ====================
