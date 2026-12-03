@@ -1,6 +1,11 @@
 import * as THREE from 'three';
+import { installSafeTextureLoader } from './utils/safeTextureLoader.js';
 import * as toonFactory from './utils/toonFactory.js';
 import { ZoneManager } from './core/ZoneManager.js';
+import Lobby1FZone from './zones/Lobby1FZone.js';
+
+// 启动即安装网页版安全贴图加载器（暖色占位 + 自动重试 + 内存缓存，杜绝贴图纯黑）
+installSafeTextureLoader();
 import { PlayerAvatar, AVATAR_STYLE_CONFIG } from './core/PlayerAvatar.js';
 import { soundFX } from './utils/soundFX.js';
 import { createWebLeaderboard } from './utils/webLeaderboard.js';
@@ -2385,7 +2390,7 @@ const zoneManager = new ZoneManager({
       btnCollapseCustomizer.textContent = '▾';
     }
 
-    // 首屏加载完毕后，延迟 500ms 在后台静默预加载其余房间模块，后续推门/坐电梯瞬间切换
+    // 首屏完全就绪后，延迟 2.5 秒在后台低优先级逐个预加载其余房间，避免抢占当前房间贴图带宽
     if (!prevId) {
       setTimeout(() => {
         zoneManager.preloadAllZones([
@@ -2400,7 +2405,7 @@ const zoneManager = new ZoneManager({
           'hallway4F',
           'basementB1',
         ]);
-      }, 500);
+      }, 2500);
     }
 
     setTimeout(() => {
@@ -2534,7 +2539,7 @@ zoneManager.registerZone({
   moduleLabel: isClassicOffline ? 'zone-lobby1F.js' : 'Lobby1FZone.js',
   loader: isClassicOffline
     ? () => loadClassicZone('lobby1F', './assets/zone-lobby1F.js')
-    : () => import('./zones/Lobby1FZone.js'),
+    : () => Promise.resolve({ default: Lobby1FZone }),
 });
 
 zoneManager.registerZone({

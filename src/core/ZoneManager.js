@@ -101,11 +101,11 @@ export class ZoneManager {
 
     const pump = () => {
       if (queue.length === 0) return;
-      // 每次并发预载 2 个独立区域模块，兼顾速度与带宽
-      const batch = queue.splice(0, 2);
-      Promise.allSettled(batch.map((m) => this._loadModuleCached(m))).finally(() => {
+      // 每次仅低优先级预载 1 个区域模块，并留出间隔，避免抢占当前房间海报图片带宽
+      const nextMeta = queue.shift();
+      this._loadModuleCached(nextMeta).catch(() => {}).finally(() => {
         if (queue.length > 0) {
-          scheduleIdle(pump);
+          setTimeout(() => scheduleIdle(pump), 220);
         }
       });
     };
